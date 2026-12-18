@@ -148,7 +148,8 @@ const sortState = {
   extras: { col: 'ref', dir: 'desc' },
   entradas: { col: 'ref', dir: 'desc' },
   despesas: { col: 'ref', dir: 'desc' },
-  investimentos: { col: 'ref', dir: 'desc' }
+  investimentos: { col: 'ref', dir: 'desc' },
+  resumoCat: { col: 'categoria', dir: 'asc' }
 };
 const RENDER_POR_TABELA = {};
 function ordenarTabela(tabela, col, tipo) {
@@ -167,8 +168,7 @@ function aplicarOrdenacao(tabela, lista, getValor) {
   return [...lista].sort((a, b) => {
     let va = getValor(a, st.col);
     let vb = getValor(b, st.col);
-    if (typeof va === 'string') va = va.toLowerCase();
-    if (typeof vb === 'string') vb = vb.toLowerCase();
+    if (typeof va === 'string' && typeof vb === 'string') return va.localeCompare(vb, 'pt-BR', { sensitivity: 'base' }) * dir;
     if (va < vb) return -1 * dir;
     if (va > vb) return 1 * dir;
     return 0;
@@ -364,6 +364,7 @@ document.querySelectorAll('.nav-item').forEach(item => {
     const tab = item.dataset.tab;
     document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
     document.getElementById('tab-' + tab).classList.add('active');
+    if (tab === 'comparativo') { compCatResetar = true; renderComparativoCategorias(); }
     document.getElementById('topbarTitle').textContent = item.querySelector('span').textContent;
     closeMobileSidebar();
   });
@@ -418,8 +419,11 @@ function populaPessoaSelect(selId, includeAll) {
   sel.innerHTML = html;
   if (pessoas.some(p => p.id === atual) || (includeAll && atual === '')) sel.value = atual;
 }
+function categoriasOrdenadas() {
+  return [...(DB.get('categoriasDespesa') || [])].sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+}
 function populaCategoriaSelect(selId, includeAll) {
-  const cats = DB.get('categoriasDespesa') || [];
+  const cats = categoriasOrdenadas();
   const sel = document.getElementById(selId);
   const atual = sel.value;
   let html = includeAll ? '<option value="">Todas</option>' : '';
@@ -440,7 +444,7 @@ function populaOrigemSelect(selId, registros, includeAll) {
 const msState = { cat: [], div: [] };
 let msAberto = null;
 function msOpcoes(chave) {
-  if (chave === 'cat') return (DB.get('categoriasDespesa') || []).map(c => ({ valor: c, texto: c }));
+  if (chave === 'cat') return categoriasOrdenadas().map(c => ({ valor: c, texto: c }));
   return [{ valor: 'dividida', texto: 'Dividida' }, ...(DB.get('pessoas') || []).map(p => ({ valor: p.id, texto: p.nome }))];
 }
 function atualizarMultiSelects() {
@@ -1411,10 +1415,30 @@ function renderDespesas() {
   document.getElementById('statsDespesas').innerHTML = statsHtml;
 }
 
+let compCatResetar = true;
+function refDoMes(data, deslocamento) {
+  const d = new Date(data.getFullYear(), data.getMonth() + deslocamento, 1);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+}
+function intervaloDeMeses(ini, fim) {
+  const out = [];
+  let [y, m] = ini.split('-').map(Number);
+  const [yf, mf] = fim.split('-').map(Number);
+  while (y < yf || (y === yf && m <= mf)) {
+    out.push(y + '-' + String(m).padStart(2, '0'));
+    if (++m > 12) { m = 1; y++; }
+  }
+  return out;
+}
 function renderComparativoCategorias() {
   const despesas = DB.get('despesas') || [];
   const categorias = DB.get('categoriasDespesa') || [];
-  const refsTodas = [...new Set(despesas.map(r => r.ref))].sort(); // mais antigo -> mais novo
+  // Meses disponíveis: sequência contínua do mais antigo ao mais novo, sempre incluindo o mês atual e +6 meses
+  const refsDespesas = despesas.map(r => r.ref).filter(Boolean);
+  const hoje = new Date();
+  const refDe = refDoMes(hoje, 0);
+  const refAteDefault = refDoMes(hoje, 6);
+  const refsTodas = intervaloDeMeses([...refsDespesas, refDe].sort()[0], [...refsDespesas, refAteDefault].sort().pop());
 
   const selDe = document.getElementById('compCatDe');
   const selAte = document.getElementById('compCatAte');
@@ -1423,8 +1447,15 @@ function renderComparativoCategorias() {
   const optsHtml = refsTodas.map(r => `<option value="${r}">${Fmt.ref(r)}</option>`).join('');
   selDe.innerHTML = optsHtml;
   selAte.innerHTML = optsHtml;
-  selDe.value = refsTodas.includes(atualDe) ? atualDe : (refsTodas[0] || '');
-  selAte.value = refsTodas.includes(atualAte) ? atualAte : (refsTodas[refsTodas.length - 1] || '');
+  if (compCatResetar) {
+    // Ao abrir a aba: mês atual até +6 meses (a lista nativa abre posicionada no mês selecionado)
+    selDe.value = refDe;
+    selAte.value = refAteDefault;
+    compCatResetar = false;
+  } else {
+    selDe.value = refsTodas.includes(atualDe) ? atualDe : refDe;
+    selAte.value = refsTodas.includes(atualAte) ? atualAte : refAteDefault;
+  }
 
   const de = selDe.value;
   const ate = selAte.value;
@@ -1635,14 +1666,17 @@ function renderResumo() {
 
   const categorias = DB.get('categoriasDespesa') || [];
   const bodyCat = document.getElementById('resumoCatBody');
-  const linhasCat = categorias.map(c => {
+  const linhasCatDados = categorias.map(c => {
     const itens = fD.filter(r => r.categoria === c);
     if (!itens.length) return null;
     const pago = itens.filter(r => r.status === 'pago').reduce((s, r) => s + (r.valor || 0), 0);
     const total = itens.reduce((s, r) => s + (r.valor || 0), 0);
-    return `<tr><td>${c}</td><td>${Fmt.brl(pago)}</td><td>${Fmt.brl(total - pago)}</td><td style="font-weight:700;">${Fmt.brl(total)}</td></tr>`;
+    return { categoria: c, pago, pendente: total - pago, total };
   }).filter(Boolean);
+  const linhasCat = aplicarOrdenacao('resumoCat', linhasCatDados, (l, col) => l[col])
+    .map(l => `<tr><td>${l.categoria}</td><td>${Fmt.brl(l.pago)}</td><td>${Fmt.brl(l.pendente)}</td><td style="font-weight:700;">${Fmt.brl(l.total)}</td></tr>`);
   bodyCat.innerHTML = linhasCat.length ? linhasCat.join('') : '<tr class="empty-row"><td colspan="4">Nenhuma despesa no período.</td></tr>';
+  atualizarIconesOrdenacao('resumoCat');
 }
 
 /* ============================================
@@ -1772,6 +1806,7 @@ RENDER_POR_TABELA.extras = renderExtras;
 RENDER_POR_TABELA.entradas = renderEntradas;
 RENDER_POR_TABELA.despesas = renderDespesas;
 RENDER_POR_TABELA.investimentos = renderInvestimentos;
+RENDER_POR_TABELA.resumoCat = renderResumo;
 
 /* ============================================
    START
