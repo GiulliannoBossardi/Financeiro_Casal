@@ -193,7 +193,7 @@
           <label>Status:</label><select id="filtroStatusDesp" onchange="renderDespesas()" style="width:130px;"><option value="">Todos</option><option value="pendente">Pendente</option><option value="pago">Pago</option></select>
           <button class="filter-clear" onclick="document.getElementById('filtroStatusDesp').value='';limparMultiSelects();document.getElementById('filtroDescDesp').value='';document.getElementById('filtroFormaPagamentoDesp').value='';onFiltroRefGlobalChange('');">✕ Limpar</button>
         </div>
-        <div class="grid-3 mb-20" id="statsDespesas"></div>
+        <div class="grid-5 mb-20" id="statsDespesas"></div>
         <div class="card">
           <div class="card-header"><div class="card-title">Despesas do Casal</div><div class="flex-gap"><span class="card-badge" id="despBadge">0 registros</span><button class="btn btn-sm" title="Exporta para Excel (.xlsx) as despesas que estão aparecendo na tabela, respeitando os filtros" onclick="exportarDespesasXlsx()">📥 Exportar Excel</button><button class="btn btn-sm" title="Marca todas as despesas de um cartão no mês selecionado no filtro Mês/Ano como pagas" onclick="marcarCartaoComoPago()">💳 Marcar Cartão do Mês como Pago</button><button class="btn btn-sm" title="Gera novos meses para as despesas recorrentes que estão perto de acabar" onclick="renovarRecorrentes()">🔁 Renovar Recorrências</button><button class="btn btn-primary btn-sm" onclick="abrirModalDespesa()">+ Nova</button></div></div>
           <div class="table-wrap"><table><thead><tr>

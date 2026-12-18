@@ -122,6 +122,12 @@ label{font-size:.75rem;color:var(--text2);display:block;margin-bottom:5px;}
 
 /* ===== GRIDS / CARDS ===== */
 .grid-3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
+/* Cartões compactos da aba Despesas: 5 lado a lado */
+.grid-5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;}
+.grid-5 .stat-card{padding:14px 12px;}
+.grid-5 .stat-label{font-size:.7rem;}
+.grid-5 .stat-value{font-size:1.1rem;white-space:nowrap;}
+.grid-5 .stat-sub{font-size:.66rem;}
 .grid-2{display:grid;grid-template-columns:1fr;gap:16px;}
 .grid-2.has-panel{grid-template-columns:1fr;}
 .mb-20{margin-bottom:20px;}
@@ -212,6 +218,7 @@ select#f_pessoa, .pessoa-select{width:100%;}
 
 @media(max-width:900px){
   .grid-3{grid-template-columns:1fr;}
+  .grid-5{grid-template-columns:repeat(2,minmax(0,1fr));}
   .sidebar{position:fixed;left:-220px;top:0;bottom:0;z-index:80;transition:left .2s;}
   .sidebar.mobile-open{left:0;}
   .hamburger-btn{display:flex!important;}
