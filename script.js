@@ -100,10 +100,6 @@ const Fmt = {
   uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 };
 function normalizarTexto(s) { return (s || '').toString().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim(); }
-function ehInvestimento(categoria) {
-  const c = normalizarTexto(categoria);
-  return c === 'reserva' || c === 'reserva de emergencia';
-}
 function ehCartaoCredito(categoria) {
   return normalizarTexto(categoria).includes('cartao');
 }
@@ -148,7 +144,6 @@ const sortState = {
   extras: { col: 'ref', dir: 'desc' },
   entradas: { col: 'ref', dir: 'desc' },
   despesas: { col: 'ref', dir: 'desc' },
-  investimentos: { col: 'ref', dir: 'desc' },
   resumoCat: { col: 'categoria', dir: 'asc' }
 };
 const RENDER_POR_TABELA = {};
@@ -1178,7 +1173,7 @@ function salvarDespesa() {
     toast('Despesa salva.');
   }
   fecharModal('modalDespesa');
-  renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias();
+  renderDespesas(); renderResumo(); renderComparativoCategorias();
 }
 let _pendingEdicaoDespesa = null;
 function abrirModalEditarParcela(tipo) {
@@ -1231,7 +1226,7 @@ function aplicarEdicaoDespesa(id, dados, alcance) {
     toast('Despesa atualizada.');
   }
   fecharModal('modalDespesa');
-  renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias();
+  renderDespesas(); renderResumo(); renderComparativoCategorias();
 }
 function possuiOcorrenciasFuturas(item, registros) {
   if (item.tipo === 'parcelada' && item.grupoId) {
@@ -1248,7 +1243,7 @@ function excluirDespesa(id) {
   if (item && possuiOcorrenciasFuturas(item, registros)) { abrirModalExcluirParcela(id, 'despesas'); return; }
   if (!confirm('Excluir esta despesa?')) return;
   DB.set('despesas', registros.filter(r => r.id !== id));
-  renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias();
+  renderDespesas(); renderResumo(); renderComparativoCategorias();
   toast('Despesa excluída.');
 }
 function abrirModalExcluirParcela(id, tabela) {
@@ -1294,13 +1289,13 @@ function confirmarExclusaoParcela() {
   DB.set(tabela, registros);
   fecharModal('modalExcluirParcela');
   if (tabela === 'entradas') { renderEntradas(); renderResumo(); }
-  else { renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias(); }
+  else { renderDespesas(); renderResumo(); renderComparativoCategorias(); }
   toast(tabela === 'entradas' ? 'Entrada excluída.' : 'Despesa excluída.');
 }
 function alternarStatusDespesa(id) {
   const registros = (DB.get('despesas') || []).map(r => r.id === id ? { ...r, status: r.status === 'pago' ? 'pendente' : 'pago' } : r);
   DB.set('despesas', registros);
-  renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias();
+  renderDespesas(); renderResumo(); renderComparativoCategorias();
 }
 let _despesasFiltradas = [];
 function rotuloTipoDespesa(r) {
@@ -1416,6 +1411,12 @@ function renderDespesas() {
 }
 
 let compCatResetar = true;
+const compCatSort = { col: 'categoria', dir: 'asc' };
+function ordenarComparativo(col) {
+  if (compCatSort.col === col) compCatSort.dir = compCatSort.dir === 'asc' ? 'desc' : 'asc';
+  else { compCatSort.col = col; compCatSort.dir = col === 'categoria' ? 'asc' : 'desc'; }
+  renderComparativoCategorias();
+}
 function refDoMes(data, deslocamento) {
   const d = new Date(data.getFullYear(), data.getMonth() + deslocamento, 1);
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
@@ -1462,13 +1463,23 @@ function renderComparativoCategorias() {
   const mesesNoIntervalo = refsTodas.filter(r => (!de || r >= de) && (!ate || r <= ate));
 
   const thead = document.getElementById('compCatThead');
-  thead.innerHTML = '<tr><th>Categoria</th>' + mesesNoIntervalo.map(m => `<th>${Fmt.ref(m)}</th>`).join('') + '<th>Total Acumulado</th></tr>';
+  const thCat = (col, texto) => `<th class="sortable" style="cursor:pointer;" onclick="ordenarComparativo('${col}')">${texto} <span class="sort-icon">${compCatSort.col === col ? (compCatSort.dir === 'asc' ? '▲' : '▼') : '⇅'}</span></th>`;
+  thead.innerHTML = '<tr>' + thCat('categoria', 'Categoria') + mesesNoIntervalo.map((m, i) => thCat('m' + i, Fmt.ref(m))).join('') + thCat('total', 'Total Acumulado') + '</tr>';
 
   const linhas = categorias.map(cat => {
     const porMes = mesesNoIntervalo.map(m => despesas.filter(r => r.categoria === cat && r.ref === m).reduce((s, r) => s + (r.valor || 0), 0));
     const total = porMes.reduce((s, v) => s + v, 0);
     return { cat, porMes, total };
   }).filter(l => l.total !== 0);
+  // Classificação (padrão: categoria A–Z); o total geral permanece sempre na última linha
+  if (compCatSort.col[0] === 'm' && +compCatSort.col.slice(1) >= mesesNoIntervalo.length) { compCatSort.col = 'categoria'; compCatSort.dir = 'asc'; } // período mudou
+  const dirCat = compCatSort.dir === 'asc' ? 1 : -1;
+  const valorCat = l => compCatSort.col === 'total' ? l.total : (compCatSort.col[0] === 'm' ? l.porMes[+compCatSort.col.slice(1)] : l.cat);
+  linhas.sort((a, b) => {
+    const va = valorCat(a), vb = valorCat(b);
+    const c = (typeof va === 'string') ? va.localeCompare(vb, 'pt-BR', { sensitivity: 'base' }) : va - vb;
+    return c * dirCat || a.cat.localeCompare(b.cat, 'pt-BR', { sensitivity: 'base' });
+  });
 
   const body = document.getElementById('compCatBody');
   if (linhas.length) {
@@ -1536,43 +1547,8 @@ function confirmarMarcarCartao() {
   const atualizados = registros.map(r => (r.ref === ref && cartaoDaDespesa(r) === categoria && r.status !== 'pago') ? { ...r, status: 'pago' } : r);
   DB.set('despesas', atualizados);
   fecharModal('modalMarcarCartao');
-  renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias();
+  renderDespesas(); renderResumo(); renderComparativoCategorias();
   toast(alvo.length + ' despesa(s) de ' + categoria + ' marcada(s) como pagas.');
-}
-
-/* ============================================
-   INVESTIMENTOS (despesas de categoria Reserva / Reserva de Emergência)
-============================================ */
-function renderInvestimentos() {
-  const despesas = DB.get('despesas') || [];
-  const registros = despesas.filter(r => ehInvestimento(r.categoria));
-  populaRefFiltro('filtroRefInv', registros);
-  const ref = document.getElementById('filtroRefInv').value;
-  let filtrados = registros.filter(r => (!ref || r.ref === ref) && dentroDoPeriodo(r.ref));
-  filtrados = aplicarOrdenacao('investimentos', filtrados, (r, col) => {
-    switch (col) {
-      case 'descricao': return r.descricao || '';
-      case 'valor': return r.valor || 0;
-      case 'status': return r.status || '';
-      default: return r.ref || '';
-    }
-  });
-  atualizarIconesOrdenacao('investimentos');
-  document.getElementById('invBadge').textContent = filtrados.length + ' registro' + (filtrados.length === 1 ? '' : 's');
-  const body = document.getElementById('invBody');
-  body.innerHTML = filtrados.length ? filtrados.map(r => `<tr>
-      <td>${r.descricao}</td><td>${r.categoria}</td><td>${Fmt.ref(r.ref)}</td>
-      <td style="font-weight:600;">${Fmt.brl(r.valor)}</td>
-      <td><span class="pill ${r.status === 'pago' ? 'ok' : 'pend'}">${r.status === 'pago' ? 'Realizado' : 'Pendente'}</span></td>
-      <td class="row-actions"><button class="icon-btn" onclick="abrirModalDespesa('${r.id}')" title="Editar">✎</button></td>
-    </tr>`).join('') : '<tr class="empty-row"><td colspan="6">Nenhum investimento encontrado.</td></tr>';
-
-  const total = filtrados.reduce((s, r) => s + (r.valor || 0), 0);
-  const totalRealizado = filtrados.filter(r => r.status === 'pago').reduce((s, r) => s + (r.valor || 0), 0);
-  document.getElementById('statsInvestimentos').innerHTML = `
-    <div class="stat-card blue"><div class="stat-label">Total Investido</div><div class="stat-value income">${Fmt.brl(total)}</div><div class="stat-sub">Somado no período</div></div>
-    <div class="stat-card green"><div class="stat-label">Já Realizado</div><div class="stat-value income">${Fmt.brl(totalRealizado)}</div><div class="stat-sub">Confirmado no período</div></div>
-    <div class="stat-card warn"><div class="stat-label">Lançamentos</div><div class="stat-value neutral">${filtrados.length}</div><div class="stat-sub">Registros no filtro atual</div></div>`;
 }
 
 function renovarRecorrentes(tabela) {
@@ -1614,7 +1590,7 @@ function renovarRecorrentes(tabela) {
   if (novos.length) {
     DB.set(tabela, [...registros, ...novos]);
     if (tabela === 'entradas') { renderEntradas(); renderResumo(); }
-    else { renderDespesas(); renderResumo(); renderInvestimentos(); renderComparativoCategorias(); }
+    else { renderDespesas(); renderResumo(); renderComparativoCategorias(); }
     toast(novos.length + ' mês(es) gerado(s) para ' + (tabela === 'entradas' ? 'entradas' : 'despesas') + ' recorrentes.');
   } else {
     toast('Nenhuma ' + (tabela === 'entradas' ? 'entrada' : 'despesa') + ' recorrente precisa de renovação agora.');
@@ -1795,7 +1771,7 @@ function renderAll() {
   renderExtras();
   renderEntradas();
   renderDespesas();
-  renderInvestimentos();
+ 
   renderComparativoCategorias();
   renderResumo();
   renderConfiguracao();
@@ -1805,7 +1781,6 @@ RENDER_POR_TABELA.vr = renderVR;
 RENDER_POR_TABELA.extras = renderExtras;
 RENDER_POR_TABELA.entradas = renderEntradas;
 RENDER_POR_TABELA.despesas = renderDespesas;
-RENDER_POR_TABELA.investimentos = renderInvestimentos;
 RENDER_POR_TABELA.resumoCat = renderResumo;
 
 /* ============================================
